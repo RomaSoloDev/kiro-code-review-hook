@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "name": "Review Current Branch",
+  "description": "Review current branch against target. Use /review-current-branch in chat",
+  "version": "1",
+  "when": {
+    "type": "userTriggered"
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "First check the current branch with `git branch --show-current`. If the current branch is 'develop', respond with 'Nothing to review - already on develop branch' and stop. Otherwise, execute the review workflow defined in .kiro/workflows/review-current-branch.yml with target_branch=develop"
+  }
+}

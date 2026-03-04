@@ -1,0 +1,194 @@
+name: Review Current Branch
+description: |
+  Automated code review for git branches.
+  Usage: /review-current-branch or /review-current-branch target_branch=main
+
+inputs:
+  target_branch:
+    description: Target branch to compare against
+    default: develop
+
+on:
+  command: "review current branch"
+
+steps:
+  - name: Get changed files and diffs
+    run: |
+      git fetch origin ${{ inputs.target_branch }}
+      git diff origin/${{ inputs.target_branch }}...HEAD --name-only > all_changed_files.txt
+      git diff origin/${{ inputs.target_branch }}...HEAD --name-only -- '*.cs' > changed_cs_files.txt
+      git diff origin/${{ inputs.target_branch }}...HEAD --name-only -- '*.sql' > changed_sql_files.txt
+      git diff origin/${{ inputs.target_branch }}...HEAD --name-only -- '*.proto' > changed_proto_files.txt
+      git diff origin/${{ inputs.target_branch }}...HEAD --name-only -- '*.csproj' > changed_csproj_files.txt
+      git diff origin/${{ inputs.target_branch }}...HEAD -- '*.cs' > cs_diff.patch
+      git diff origin/${{ inputs.target_branch }}...HEAD -- '*.sql' > sql_diff.patch
+      git diff origin/${{ inputs.target_branch }}...HEAD -- '*.proto' > proto_diff.patch
+      git diff origin/${{ inputs.target_branch }}...HEAD -- '*.csproj' > csproj_diff.patch
+      git diff origin/${{ inputs.target_branch }}...HEAD > full_diff.patch
+
+  - name: Analyze changes
+    agent: reviewer
+    context:
+      all_files: all_changed_files.txt
+      cs_files: changed_cs_files.txt
+      sql_files: changed_sql_files.txt
+      proto_files: changed_proto_files.txt
+      csproj_files: changed_csproj_files.txt
+      cs_diff: cs_diff.patch
+      sql_diff: sql_diff.patch
+      proto_diff: proto_diff.patch
+      csproj_diff: csproj_diff.patch
+      full_diff: full_diff.patch
+      base_branch: ${{ inputs.target_branch }}
+    prompt: |
+      Perform a comprehensive code review of all changed files compared to the `${{ inputs.target_branch }}` branch.
+      
+      **CRITICAL: Review ONLY the diff content provided in the context files (cs_diff.patch, sql_diff.patch, etc.). 
+      DO NOT read files directly from the repository. Only analyze the actual changes shown in the diffs.**
+      
+      ## Stage 1: Change Structure Analysis
+      
+      Read the list of changed files from `all_changed_files.txt` and determine:
+      - Which modules/domains are affected
+      - Type of changes (new feature, refactoring, bug fix, DB migration)
+      - Whether project architecture patterns are followed
+      
+      ## Stage 2: C# Code Review (.cs files)
+      
+      Review the `cs_diff.patch` file content. For each change in the diff, verify:
+      
+      ### 2.1 Architecture & Structure
+      - [ ] Business logic in appropriate service layer, NOT in controllers
+      - [ ] Interfaces separated from implementations
+      - [ ] DTOs separated from domain entities
+      - [ ] Repository implementations in data access layer
+      - [ ] Correct file placement according to project patterns
+      
+      ### 2.2 Naming Conventions
+      - [ ] Private fields: `_camelCase`
+      - [ ] Async methods: `*Async` suffix (except controller actions, tests, interfaces)
+      - [ ] Classes/Methods/Properties: `PascalCase`
+      - [ ] Local variables: `camelCase`
+      - [ ] Interfaces: `IPascalCase`
+      - [ ] Constants: `PascalCase`
+      
+      ### 2.3 Async/Await & CancellationToken
+      - [ ] CancellationToken passed through entire async call chain
+      - [ ] No `ConfigureAwait(false)` in ASP.NET Core code
+      - [ ] All async operations properly awaited
+      
+      ### 2.4 Error Handling & Validation
+      - [ ] Proper null checks
+      - [ ] Appropriate exception types
+      - [ ] Input validation in controllers
+      - [ ] Proper exception handling
+      
+      ### 2.5 Repository & Data Access
+      - [ ] All DB operations via repository pattern
+      - [ ] Correct transaction usage
+      - [ ] No direct database calls from controllers
+      
+      ### 2.6 Dependency Injection
+      - [ ] Services properly registered
+      - [ ] Configuration via `IOptions<T>` pattern
+      - [ ] No service locator anti-pattern
+      
+      ### 2.7 Logging
+      - [ ] Structured logging used
+      - [ ] Appropriate log levels
+      - [ ] No sensitive data in logs
+      
+      ### 2.8 Security
+      - [ ] No hardcoded credentials
+      - [ ] Sensitive data properly handled
+      - [ ] Proper authorization checks
+      
+      ## Stage 3: SQL Migration Review (.sql files)
+      
+      Review the `sql_diff.patch` file content. For each change in the diff, verify:
+      
+      ### 3.1 Structure & Naming
+      - [ ] File in correct migration folder
+      - [ ] Descriptive file naming
+      - [ ] Rollback script exists if needed
+      
+      ### 3.2 Idempotent Patterns
+      - [ ] `IF NOT EXISTS` for CREATE
+      - [ ] `IF EXISTS` for DROP
+      - [ ] `ON CONFLICT DO NOTHING` for INSERT where appropriate
+      - [ ] `CREATE OR REPLACE` for functions
+      
+      ### 3.3 Breaking Changes
+      - [ ] Already released migrations not modified
+      - [ ] Backward compatibility considered
+      
+      ## Stage 4: Proto File Review (.proto)
+      
+      Review the `proto_diff.patch` file content. For each change in the diff, verify:
+      
+      - [ ] Correct namespace configuration
+      - [ ] Field numbers NOT changed and NOT reused
+      - [ ] New fields added at the END of messages
+      - [ ] Removed fields marked as `reserved`
+      - [ ] Naming conventions followed
+      
+      ## Stage 5: .csproj File Review
+      
+      Review the `csproj_diff.patch` file content. For each change in the diff, verify:
+      
+      - [ ] Package versioning follows project conventions
+      - [ ] Target framework is correct
+      - [ ] No unnecessary package references
+      
+      ## Stage 6: Test Review
+      
+      If there are test file changes in the diffs:
+      
+      ### 6.1 Test Structure
+      - [ ] Naming: `{Method}_{Scenario}_{ExpectedResult}`
+      - [ ] AAA pattern (Arrange-Act-Assert)
+      - [ ] Tests isolated, no shared state
+      
+      ### 6.2 Test Coverage
+      - [ ] New code covered by tests
+      - [ ] Edge cases considered
+      - [ ] Mocking used appropriately
+      
+      ## Report Format
+      
+      For each issue found, specify:
+      1. **File and line**
+      2. **Severity**: 🔴 Critical | 🟠 Warning | 🔵 Suggestion
+      3. **Category**: Architecture | Naming | Security | Performance | Testing | Database | Style
+      4. **Problem description**
+      5. **Recommended fix** with code snippet
+      
+      ## Summary
+      
+      At the end, provide:
+      - Overall assessment (Ready to merge / Needs changes / Major rework)
+      - Issue count by severity
+      - Top 3 most important changes to fix
+
+  - name: Generate report
+    output: review-report.md
+    template: |
+      # Code Review Report
+      
+      **Date**: {{ date }}
+      **Branch**: {{ branch }} → ${{ inputs.target_branch }}
+      **Files changed**: {{ files_count }}
+      
+      {{ analysis_results }}
+      
+      ---
+      
+      ## Summary
+      
+      | Severity | Count |
+      |----------|-------|
+      | 🔴 Critical | {{ critical_count }} |
+      | 🟠 Warning | {{ warnings_count }} |
+      | 🔵 Suggestion | {{ suggestions_count }} |
+      
+      **Verdict**: {{ verdict }}
